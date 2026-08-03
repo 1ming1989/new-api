@@ -42,10 +42,17 @@ import { useStatus } from '@/hooks/use-status'
 
 import {
   buildRateLimits,
-  buildSupportedParameters,
   formatRateLimit,
   type SupportedParameter,
 } from '../lib/mock-stats'
+import {
+  buildModelCodeSample,
+  buildSupportedParameters,
+  getModelEndpointDoc,
+  getPreferredEndpointType,
+  getReadableConstraints,
+  type CodeSampleLanguage,
+} from '../lib/model-api-docs'
 import { replaceModelInPath } from '../lib/model-helpers'
 import type { PricingModel } from '../types'
 
@@ -58,7 +65,7 @@ import type { PricingModel } from '../types'
 // types the model actually supports. This keeps copy-pasted code accurate and
 // provider-shaped (OpenAI vs Anthropic vs Gemini, etc.).
 
-type Lang = 'curl' | 'python' | 'typescript' | 'javascript'
+type Lang = CodeSampleLanguage
 
 const LANG_LABELS: Record<Lang, string> = {
   curl: 'cURL',
@@ -74,368 +81,6 @@ const LANG_HIGHLIGHT: Record<Lang, BundledLanguage> = {
   javascript: 'javascript',
 }
 
-type SampleContext = {
-  baseUrl: string
-  apiKeyEnv: string
-  modelName: string
-  endpointType: string
-  endpointPath: string
-}
-
-function buildChatSample(lang: Lang, ctx: SampleContext): string {
-  const url = `${ctx.baseUrl}${ctx.endpointPath}`
-  const isResponses = ctx.endpointType === 'openai-response'
-  const isReasoning = /^o[1-4]|reasoning|thinking|deepseek-r/i.test(
-    ctx.modelName
-  )
-  const userMessage = 'Explain quantum entanglement in one paragraph.'
-
-  const bodyJson = isResponses
-    ? JSON.stringify({ model: ctx.modelName, input: userMessage }, null, 2)
-    : JSON.stringify(
-        {
-          model: ctx.modelName,
-          messages: [{ role: 'user', content: userMessage }],
-          ...(isReasoning ? {} : { temperature: 0.7 }),
-        },
-        null,
-        2
-      )
-
-  const fnCall = isResponses ? 'responses.create' : 'chat.completions.create'
-
-  if (lang === 'curl') {
-    return [
-      `curl ${url} \\`,
-      `  -H "Authorization: Bearer $${ctx.apiKeyEnv}" \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -d '${bodyJson.replace(/\n/g, '\n     ')}'`,
-    ].join('\n')
-  }
-
-  if (lang === 'python') {
-    return [
-      'from openai import OpenAI',
-      '',
-      'client = OpenAI(',
-      `    base_url="${ctx.baseUrl}/v1",`,
-      `    api_key="<YOUR_API_KEY>",`,
-      ')',
-      '',
-      isResponses
-        ? `response = client.${fnCall}(\n    model="${ctx.modelName}",\n    input="${userMessage}",\n)\n\nprint(response.output_text)`
-        : `completion = client.${fnCall}(\n    model="${ctx.modelName}",\n    messages=[\n        {"role": "user", "content": "${userMessage}"}\n    ],\n)\n\nprint(completion.choices[0].message.content)`,
-    ].join('\n')
-  }
-
-  if (lang === 'typescript') {
-    return [
-      `import OpenAI from 'openai'`,
-      '',
-      `const client = new OpenAI({`,
-      `  baseURL: '${ctx.baseUrl}/v1',`,
-      `  apiKey: process.env.${ctx.apiKeyEnv},`,
-      `})`,
-      '',
-      isResponses
-        ? `const response = await client.${fnCall}({\n  model: '${ctx.modelName}',\n  input: '${userMessage}',\n})\n\nconsole.log(response.output_text)`
-        : `const completion = await client.${fnCall}({\n  model: '${ctx.modelName}',\n  messages: [{ role: 'user', content: '${userMessage}' }],\n})\n\nconsole.log(completion.choices[0].message.content)`,
-    ].join('\n')
-  }
-
-  return [
-    `const response = await fetch('${url}', {`,
-    `  method: 'POST',`,
-    `  headers: {`,
-    `    Authorization: \`Bearer \${process.env.${ctx.apiKeyEnv}}\`,`,
-    `    'Content-Type': 'application/json',`,
-    `  },`,
-    `  body: JSON.stringify(${bodyJson}),`,
-    `})`,
-    '',
-    `const data = await response.json()`,
-    `console.log(data)`,
-  ].join('\n')
-}
-
-function buildAnthropicSample(lang: Lang, ctx: SampleContext): string {
-  const url = `${ctx.baseUrl}${ctx.endpointPath}`
-  const userMessage = 'Explain quantum entanglement in one paragraph.'
-
-  if (lang === 'curl') {
-    const body = JSON.stringify(
-      {
-        model: ctx.modelName,
-        max_tokens: 1024,
-        messages: [{ role: 'user', content: userMessage }],
-      },
-      null,
-      2
-    )
-    return [
-      `curl ${url} \\`,
-      `  -H "x-api-key: $${ctx.apiKeyEnv}" \\`,
-      `  -H "anthropic-version: 2023-06-01" \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -d '${body.replace(/\n/g, '\n     ')}'`,
-    ].join('\n')
-  }
-  if (lang === 'python') {
-    return [
-      'import anthropic',
-      '',
-      'client = anthropic.Anthropic(',
-      `    base_url="${ctx.baseUrl}",`,
-      `    api_key="<YOUR_API_KEY>",`,
-      ')',
-      '',
-      `message = client.messages.create(`,
-      `    model="${ctx.modelName}",`,
-      `    max_tokens=1024,`,
-      `    messages=[{"role": "user", "content": "${userMessage}"}],`,
-      ')',
-      '',
-      'print(message.content[0].text)',
-    ].join('\n')
-  }
-  if (lang === 'typescript') {
-    return [
-      `import Anthropic from '@anthropic-ai/sdk'`,
-      '',
-      `const client = new Anthropic({`,
-      `  baseURL: '${ctx.baseUrl}',`,
-      `  apiKey: process.env.${ctx.apiKeyEnv},`,
-      `})`,
-      '',
-      `const message = await client.messages.create({`,
-      `  model: '${ctx.modelName}',`,
-      `  max_tokens: 1024,`,
-      `  messages: [{ role: 'user', content: '${userMessage}' }],`,
-      `})`,
-      '',
-      `console.log(message.content[0].text)`,
-    ].join('\n')
-  }
-  return [
-    `const response = await fetch('${url}', {`,
-    `  method: 'POST',`,
-    `  headers: {`,
-    `    'x-api-key': process.env.${ctx.apiKeyEnv},`,
-    `    'anthropic-version': '2023-06-01',`,
-    `    'Content-Type': 'application/json',`,
-    `  },`,
-    `  body: JSON.stringify({`,
-    `    model: '${ctx.modelName}',`,
-    `    max_tokens: 1024,`,
-    `    messages: [{ role: 'user', content: '${userMessage}' }],`,
-    `  }),`,
-    `})`,
-    '',
-    `const data = await response.json()`,
-    `console.log(data.content[0].text)`,
-  ].join('\n')
-}
-
-function buildGeminiSample(lang: Lang, ctx: SampleContext): string {
-  const url = `${ctx.baseUrl}${ctx.endpointPath}?key=$${ctx.apiKeyEnv}`
-  const userMessage = 'Explain quantum entanglement in one paragraph.'
-
-  if (lang === 'curl') {
-    const body = JSON.stringify(
-      { contents: [{ parts: [{ text: userMessage }] }] },
-      null,
-      2
-    )
-    return [
-      `curl '${url}' \\`,
-      `  -H 'Content-Type: application/json' \\`,
-      `  -d '${body.replace(/\n/g, '\n     ')}'`,
-    ].join('\n')
-  }
-  if (lang === 'python') {
-    return [
-      'import google.generativeai as genai',
-      '',
-      `genai.configure(api_key="<YOUR_API_KEY>")`,
-      '',
-      `model = genai.GenerativeModel("${ctx.modelName}")`,
-      `response = model.generate_content("${userMessage}")`,
-      '',
-      `print(response.text)`,
-    ].join('\n')
-  }
-  if (lang === 'typescript') {
-    return [
-      `import { GoogleGenerativeAI } from '@google/generative-ai'`,
-      '',
-      `const genAI = new GoogleGenerativeAI(process.env.${ctx.apiKeyEnv}!)`,
-      `const model = genAI.getGenerativeModel({ model: '${ctx.modelName}' })`,
-      '',
-      `const result = await model.generateContent('${userMessage}')`,
-      `console.log(result.response.text())`,
-    ].join('\n')
-  }
-  return [
-    `const response = await fetch('${url}', {`,
-    `  method: 'POST',`,
-    `  headers: { 'Content-Type': 'application/json' },`,
-    `  body: JSON.stringify({`,
-    `    contents: [{ parts: [{ text: '${userMessage}' }] }],`,
-    `  }),`,
-    `})`,
-    '',
-    `const data = await response.json()`,
-    `console.log(data.candidates[0].content.parts[0].text)`,
-  ].join('\n')
-}
-
-function buildEmbeddingSample(lang: Lang, ctx: SampleContext): string {
-  const url = `${ctx.baseUrl}${ctx.endpointPath}`
-  const text = 'The food was delicious and the waiter…'
-
-  if (lang === 'curl') {
-    const body = JSON.stringify({ model: ctx.modelName, input: text }, null, 2)
-    return [
-      `curl ${url} \\`,
-      `  -H "Authorization: Bearer $${ctx.apiKeyEnv}" \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -d '${body.replace(/\n/g, '\n     ')}'`,
-    ].join('\n')
-  }
-  if (lang === 'python') {
-    return [
-      'from openai import OpenAI',
-      '',
-      `client = OpenAI(base_url="${ctx.baseUrl}/v1", api_key="<YOUR_API_KEY>")`,
-      '',
-      'response = client.embeddings.create(',
-      `    model="${ctx.modelName}",`,
-      `    input="${text}",`,
-      ')',
-      '',
-      'print(response.data[0].embedding[:8])',
-    ].join('\n')
-  }
-  if (lang === 'typescript') {
-    return [
-      `import OpenAI from 'openai'`,
-      '',
-      `const client = new OpenAI({`,
-      `  baseURL: '${ctx.baseUrl}/v1',`,
-      `  apiKey: process.env.${ctx.apiKeyEnv},`,
-      `})`,
-      '',
-      `const response = await client.embeddings.create({`,
-      `  model: '${ctx.modelName}',`,
-      `  input: '${text}',`,
-      `})`,
-      '',
-      `console.log(response.data[0].embedding.slice(0, 8))`,
-    ].join('\n')
-  }
-  return [
-    `const response = await fetch('${url}', {`,
-    `  method: 'POST',`,
-    `  headers: {`,
-    `    Authorization: \`Bearer \${process.env.${ctx.apiKeyEnv}}\`,`,
-    `    'Content-Type': 'application/json',`,
-    `  },`,
-    `  body: JSON.stringify({`,
-    `    model: '${ctx.modelName}',`,
-    `    input: '${text}',`,
-    `  }),`,
-    `})`,
-    '',
-    `const data = await response.json()`,
-    `console.log(data.data[0].embedding.slice(0, 8))`,
-  ].join('\n')
-}
-
-function buildImageSample(lang: Lang, ctx: SampleContext): string {
-  const url = `${ctx.baseUrl}${ctx.endpointPath}`
-  const prompt = 'A serene koi pond at sunset, ukiyo-e style.'
-
-  if (lang === 'curl') {
-    const body = JSON.stringify(
-      { model: ctx.modelName, prompt, size: '1024x1024', n: 1 },
-      null,
-      2
-    )
-    return [
-      `curl ${url} \\`,
-      `  -H "Authorization: Bearer $${ctx.apiKeyEnv}" \\`,
-      `  -H "Content-Type: application/json" \\`,
-      `  -d '${body.replace(/\n/g, '\n     ')}'`,
-    ].join('\n')
-  }
-  if (lang === 'python') {
-    return [
-      'from openai import OpenAI',
-      '',
-      `client = OpenAI(base_url="${ctx.baseUrl}/v1", api_key="<YOUR_API_KEY>")`,
-      '',
-      'response = client.images.generate(',
-      `    model="${ctx.modelName}",`,
-      `    prompt="${prompt}",`,
-      `    size="1024x1024",`,
-      `    n=1,`,
-      ')',
-      '',
-      'print(response.data[0].url)',
-    ].join('\n')
-  }
-  if (lang === 'typescript') {
-    return [
-      `import OpenAI from 'openai'`,
-      '',
-      `const client = new OpenAI({`,
-      `  baseURL: '${ctx.baseUrl}/v1',`,
-      `  apiKey: process.env.${ctx.apiKeyEnv},`,
-      `})`,
-      '',
-      `const response = await client.images.generate({`,
-      `  model: '${ctx.modelName}',`,
-      `  prompt: '${prompt}',`,
-      `  size: '1024x1024',`,
-      `  n: 1,`,
-      `})`,
-      '',
-      `console.log(response.data[0].url)`,
-    ].join('\n')
-  }
-  return [
-    `const response = await fetch('${url}', {`,
-    `  method: 'POST',`,
-    `  headers: {`,
-    `    Authorization: \`Bearer \${process.env.${ctx.apiKeyEnv}}\`,`,
-    `    'Content-Type': 'application/json',`,
-    `  },`,
-    `  body: JSON.stringify({`,
-    `    model: '${ctx.modelName}',`,
-    `    prompt: '${prompt}',`,
-    `    size: '1024x1024',`,
-    `    n: 1,`,
-    `  }),`,
-    `})`,
-    '',
-    `const data = await response.json()`,
-    `console.log(data.data[0].url)`,
-  ].join('\n')
-}
-
-function buildSample(
-  lang: Lang,
-  endpointType: string,
-  ctx: SampleContext
-): string {
-  if (endpointType === 'anthropic') return buildAnthropicSample(lang, ctx)
-  if (endpointType === 'gemini') return buildGeminiSample(lang, ctx)
-  if (endpointType === 'embeddings' || endpointType === 'jina-rerank')
-    return buildEmbeddingSample(lang, ctx)
-  if (endpointType === 'image-generation') return buildImageSample(lang, ctx)
-  return buildChatSample(lang, ctx)
-}
-
 // ---------------------------------------------------------------------------
 // Code samples section
 // ---------------------------------------------------------------------------
@@ -443,6 +88,8 @@ function buildSample(
 function CodeSamplesSection(props: {
   model: PricingModel
   endpointMap: Record<string, { path?: string; method?: string }>
+  endpointType: string
+  onEndpointTypeChange: (endpointType: string) => void
 }) {
   const { t } = useTranslation()
   const { status } = useStatus()
@@ -461,38 +108,54 @@ function CodeSamplesSection(props: {
   }, [status])
 
   const endpoints = useMemo(() => {
-    const types = props.model.supported_endpoint_types || []
+    const configuredTypes = Object.keys(props.model.endpoint_docs ?? {})
+    const types = [
+      ...new Set([
+        ...(props.model.supported_endpoint_types || []),
+        ...configuredTypes,
+      ]),
+    ]
     return types
       .map((type) => {
-        const info = props.endpointMap[type] || {}
+        const doc = getModelEndpointDoc(props.model, type)
+        const info = doc || props.endpointMap[type] || {}
         let path = info.path || ''
         if (path && path.includes('{model}')) {
           path = replaceModelInPath(path, props.model.model_name || '')
         }
-        return { type, path, method: info.method || 'POST' }
+        return {
+          type,
+          path,
+          method: info.method || 'POST',
+          contentType: doc?.content_type,
+          example: doc?.example,
+        }
       })
       .filter((e) => Boolean(e.path))
   }, [props.model, props.endpointMap])
 
-  const [endpointType, setEndpointType] = useState<string>(
-    endpoints[0]?.type ?? ''
-  )
   const [lang, setLang] = useState<Lang>('curl')
 
   const activeEndpoint = useMemo(() => {
-    return endpoints.find((e) => e.type === endpointType) ?? endpoints[0]
-  }, [endpointType, endpoints])
+    return (
+      endpoints.find((endpoint) => endpoint.type === props.endpointType) ??
+      endpoints[0]
+    )
+  }, [endpoints, props.endpointType])
 
   if (endpoints.length === 0 || !activeEndpoint) {
     return null
   }
 
-  const code = buildSample(lang, activeEndpoint.type, {
+  const code = buildModelCodeSample(lang, {
     baseUrl,
     apiKeyEnv: 'NEW_API_KEY',
     modelName: props.model.model_name || '',
     endpointType: activeEndpoint.type,
     endpointPath: activeEndpoint.path,
+    method: activeEndpoint.method,
+    contentType: activeEndpoint.contentType,
+    example: activeEndpoint.example,
   })
 
   return (
@@ -501,7 +164,10 @@ function CodeSamplesSection(props: {
 
       <div className='flex flex-wrap items-center gap-2'>
         {endpoints.length > 1 && (
-          <Tabs value={endpointType} onValueChange={setEndpointType}>
+          <Tabs
+            value={activeEndpoint.type}
+            onValueChange={props.onEndpointTypeChange}
+          >
             <TabsList className='bg-muted/40 h-8 p-0.5'>
               {endpoints.map((ep) => (
                 <TabsTrigger
@@ -552,11 +218,14 @@ function CodeSamplesSection(props: {
 // Supported parameters table
 // ---------------------------------------------------------------------------
 
-function SupportedParametersSection(props: { model: PricingModel }) {
+function SupportedParametersSection(props: {
+  model: PricingModel
+  endpointType: string
+}) {
   const { t } = useTranslation()
   const params = useMemo(
-    () => buildSupportedParameters(props.model),
-    [props.model]
+    () => buildSupportedParameters(props.model, props.endpointType),
+    [props.endpointType, props.model]
   )
 
   if (params.length === 0) return null
@@ -616,10 +285,49 @@ function SupportedParametersSection(props: { model: PricingModel }) {
             header: t('Description'),
             className: 'h-9',
             cellClassName: tableStyles.topMutedCell,
-            cell: (p) => t(p.descriptionKey),
+            cell: (p) =>
+              p.descriptionKey ? t(p.descriptionKey) : (
+                <span className='text-muted-foreground/60'>—</span>
+              ),
           },
         ]}
       />
+    </section>
+  )
+}
+
+function ConstraintsSection(props: {
+  model: PricingModel
+  endpointType: string
+}) {
+  const { t } = useTranslation()
+  const constraints = useMemo(
+    () => getReadableConstraints(props.model, props.endpointType),
+    [props.endpointType, props.model]
+  )
+
+  if (constraints.length === 0) return null
+
+  return (
+    <section>
+      <SectionTitle icon={Sigma}>{t('Rules')}</SectionTitle>
+      <div className='border-border/60 divide-border/60 overflow-hidden rounded-lg border'>
+        {constraints.map((constraint) => (
+          <div
+            key={`${constraint.label}-${constraint.description}`}
+            className='grid gap-1 px-3 py-2.5 sm:grid-cols-[10rem_1fr] sm:gap-3'
+          >
+            <code className='font-mono text-sm font-medium'>
+              {constraint.label === 'Request'
+                ? t('Request')
+                : constraint.label}
+            </code>
+            <p className='text-muted-foreground text-sm leading-relaxed'>
+              {constraint.description}
+            </p>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }
@@ -762,11 +470,24 @@ export function ModelDetailsApi(props: {
   model: PricingModel
   endpointMap: Record<string, { path?: string; method?: string }>
 }) {
+  const [endpointType, setEndpointType] = useState(() =>
+    getPreferredEndpointType(props.model)
+  )
+
   return (
     <div className='space-y-6'>
-      <CodeSamplesSection model={props.model} endpointMap={props.endpointMap} />
+      <CodeSamplesSection
+        model={props.model}
+        endpointMap={props.endpointMap}
+        endpointType={endpointType}
+        onEndpointTypeChange={setEndpointType}
+      />
       <AuthSection />
-      <SupportedParametersSection model={props.model} />
+      <SupportedParametersSection
+        model={props.model}
+        endpointType={endpointType}
+      />
+      <ConstraintsSection model={props.model} endpointType={endpointType} />
       <RateLimitsSection model={props.model} />
     </div>
   )

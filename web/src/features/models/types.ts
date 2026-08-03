@@ -54,6 +54,31 @@ export interface Model {
   matched_count?: number
 }
 
+export interface EndpointParameter {
+  name: string
+  type?: 'array' | 'boolean' | 'integer' | 'number' | 'object' | 'string'
+  description?: string
+  required?: boolean
+  default?: unknown
+  enum?: string[]
+  minimum?: number
+  maximum?: number
+}
+
+export interface EndpointConstraint {
+  parameter?: string
+  description: string
+}
+
+export interface EndpointTemplate {
+  path: string
+  method: string
+  content_type?: 'application/json' | 'multipart/form-data'
+  parameters?: EndpointParameter[]
+  constraints?: EndpointConstraint[]
+  example?: Record<string, unknown>
+}
+
 /**
  * Vendor entity from API
  */

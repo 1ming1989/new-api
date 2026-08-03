@@ -771,7 +771,16 @@ type ApiCategory = 'reasoning' | 'embedding' | 'image' | 'video' | 'chat'
  * together (because their performance profiles overlap); for the API tab we
  * need to distinguish them so the request-parameter table is accurate.
  */
-function apiCategoryOf(model: PricingModel): ApiCategory {
+export function apiCategoryOf(model: PricingModel): ApiCategory {
+  const endpointTypes = model.supported_endpoint_types ?? []
+  if (endpointTypes.includes('openai-video')) return 'video'
+  if (endpointTypes.includes('image-generation')) return 'image'
+  if (
+    endpointTypes.includes('embeddings') ||
+    endpointTypes.includes('jina-rerank')
+  ) {
+    return 'embedding'
+  }
   const profile = PROFILE_BY_NAME(model.model_name)
   if (profile === 'embedding' || profile === 'reasoning') return profile
   if (profile === 'image') {

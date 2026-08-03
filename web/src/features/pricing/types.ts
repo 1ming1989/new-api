@@ -27,6 +27,31 @@ export type PricingVendor = {
   description?: string
 }
 
+export type EndpointParameter = {
+  name: string
+  type?: 'array' | 'boolean' | 'integer' | 'number' | 'object' | 'string'
+  description?: string
+  required?: boolean
+  default?: unknown
+  enum?: string[]
+  minimum?: number
+  maximum?: number
+}
+
+export type EndpointConstraint = {
+  parameter?: string
+  description: string
+}
+
+export type EndpointDoc = {
+  path: string
+  method: string
+  content_type?: 'application/json' | 'multipart/form-data'
+  parameters?: EndpointParameter[]
+  constraints?: EndpointConstraint[]
+  example?: Record<string, unknown>
+}
+
 export type PricingModel = {
   id: number
   model_name: string
@@ -48,6 +73,7 @@ export type PricingModel = {
   enable_groups: string[]
   tags?: string
   supported_endpoint_types?: string[]
+  endpoint_docs?: Record<string, EndpointDoc>
   key?: string
   group_ratio?: Record<string, number>
   /** Billing mode (e.g. "tiered_expr") used to flag dynamic pricing */
@@ -95,7 +121,7 @@ export type PricingData = {
   vendors: PricingVendor[]
   group_ratio: Record<string, number>
   usable_group: Record<string, { desc: string; ratio: number }>
-  supported_endpoint: Record<string, string>
+  supported_endpoint: Record<string, { path?: string; method?: string }>
   auto_groups: string[]
 }
 

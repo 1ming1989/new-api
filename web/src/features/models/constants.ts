@@ -16,9 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import { type TFunction } from 'i18next'
+import type { TFunction } from 'i18next'
 
-import type { NameRule, ModelStatus, SyncSource } from './types'
+import type {
+  EndpointTemplate,
+  NameRule,
+  ModelStatus,
+  SyncSource,
+} from './types'
 
 // ============================================================================
 // Pagination
@@ -156,10 +161,7 @@ export function getQuotaTypeConfig(
 // Endpoint Templates
 // ============================================================================
 
-export const ENDPOINT_TEMPLATES: Record<
-  string,
-  { path: string; method: string }
-> = {
+export const ENDPOINT_TEMPLATES: Record<string, EndpointTemplate> = {
   openai: { path: '/v1/chat/completions', method: 'POST' },
   'openai-response': { path: '/v1/responses', method: 'POST' },
   anthropic: { path: '/v1/messages', method: 'POST' },
@@ -167,6 +169,56 @@ export const ENDPOINT_TEMPLATES: Record<
   'jina-rerank': { path: '/rerank', method: 'POST' },
   'image-generation': { path: '/v1/images/generations', method: 'POST' },
   embeddings: { path: '/v1/embeddings', method: 'POST' },
+  'openai-video': {
+    path: '/v1/videos',
+    method: 'POST',
+    content_type: 'application/json',
+    parameters: [
+      {
+        name: 'model',
+        type: 'string',
+        description: 'Model name',
+        required: true,
+      },
+      {
+        name: 'prompt',
+        type: 'string',
+        description: 'Text description of the desired video',
+        required: true,
+      },
+      {
+        name: 'duration',
+        type: 'integer',
+        description: 'Video length in seconds',
+      },
+      {
+        name: 'aspect_ratio',
+        type: 'string',
+        description: 'Output aspect ratio',
+      },
+      {
+        name: 'images',
+        type: 'array',
+        description: 'Reference image URLs',
+      },
+      {
+        name: 'videos',
+        type: 'array',
+        description: 'Reference video URLs',
+      },
+      {
+        name: 'audios',
+        type: 'array',
+        description: 'Reference audio URLs',
+      },
+    ],
+    example: {
+      model: 'your-video-model',
+      prompt: 'A paper boat sailing across a moonlit lake',
+      duration: 5,
+      aspect_ratio: '16:9',
+    },
+  },
 }
 
 // ============================================================================

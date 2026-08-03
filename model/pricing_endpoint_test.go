@@ -78,6 +78,103 @@ func pricingEndpointTypesFromPricing(pricings []Pricing) map[string][]constant.E
 	return byModel
 }
 
+func pricingByModel(pricings []Pricing) map[string]Pricing {
+	byModel := make(map[string]Pricing, len(pricings))
+	for _, pricing := range pricings {
+		byModel[pricing.ModelName] = pricing
+	}
+	return byModel
+}
+
+func TestPricingProjectsModelSpecificEndpointDocumentation(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+
+	insertPricingEndpointChannel(t, 401, constant.ChannelTypeOpenAI, dto.ChannelOtherSettings{})
+	insertPricingEndpointAbility(t, 401, "viraldance633")
+	insertPricingEndpointAbility(t, 401, "other-video-model")
+	require.NoError(t, DB.Create(&Model{
+		ModelName: "viraldance633",
+		Endpoints: `{"openai-video":{"path":"/v1/videos","method":"POST","content_type":"application/json","parameters":[{"name":"duration","type":"integer","description":"Video length"}],"constraints":[{"parameter":"duration","description":"Allowed values depend on the model"}],"example":{"model":"viraldance633","prompt":"A paper boat"}}}`,
+		Status:    1,
+	}).Error)
+	require.NoError(t, DB.Create(&Model{
+		ModelName: "other-video-model",
+		Endpoints: `{"openai-video":{"path":"/v1/videos","method":"POST","parameters":[{"name":"aspect_ratio","type":"string"}],"example":{"model":"other-video-model","prompt":"A lighthouse"}}}`,
+		Status:    1,
+	}).Error)
+
+	byModel := pricingByModel(GetPricing())
+	first := byModel["viraldance633"].EndpointDocs["openai-video"]
+	second := byModel["other-video-model"].EndpointDocs["openai-video"]
+
+	assert.Equal(t, "duration", first.Parameters[0].Name)
+	assert.Equal(t, "aspect_ratio", second.Parameters[0].Name)
+	assert.Equal(t, "Allowed values depend on the model", first.Constraints[0].Description)
+	assert.Equal(t, "viraldance633", first.Example["model"])
+	assert.Equal(t, "other-video-model", second.Example["model"])
+}
+
+func TestPricingEndpointDocumentationPreservesLegacyEndpointValues(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+
+	insertPricingEndpointChannel(t, 402, constant.ChannelTypeOpenAI, dto.ChannelOtherSettings{})
+	insertPricingEndpointAbility(t, 402, "legacy-string-model")
+	insertPricingEndpointAbility(t, 402, "legacy-object-model")
+	insertPricingEndpointAbility(t, 402, "legacy-rerank-model")
+	require.NoError(t, DB.Create(&Model{
+		ModelName: "legacy-string-model",
+		Endpoints: `{"openai":"/v1/chat/completions"}`,
+		Status:    1,
+	}).Error)
+	require.NoError(t, DB.Create(&Model{
+		ModelName: "legacy-rerank-model",
+		Endpoints: `{"jina-rerank":"/rerank"}`,
+		Status:    1,
+	}).Error)
+	require.NoError(t, DB.Create(&Model{
+		ModelName: "legacy-object-model",
+		Endpoints: `{"openai":{"path":"/v1/chat/completions","method":"POST"}}`,
+		Status:    1,
+	}).Error)
+
+	byModel := pricingByModel(GetPricing())
+	assert.Equal(t, "/v1/chat/completions", byModel["legacy-string-model"].EndpointDocs["openai"].Path)
+	assert.Equal(t, "POST", byModel["legacy-string-model"].EndpointDocs["openai"].Method)
+	assert.Equal(t, "/v1/chat/completions", byModel["legacy-object-model"].EndpointDocs["openai"].Path)
+	assert.Equal(t, "POST", byModel["legacy-object-model"].EndpointDocs["openai"].Method)
+	assert.Equal(t, "/rerank", byModel["legacy-rerank-model"].EndpointDocs["jina-rerank"].Path)
+}
+
+func TestPricingSafelyIgnoresInvalidPublicEndpointDocumentation(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+
+	insertPricingEndpointChannel(t, 403, constant.ChannelTypeOpenAI, dto.ChannelOtherSettings{})
+	insertPricingEndpointAbility(t, 403, "unsafe-doc-model")
+	require.NoError(t, DB.Create(&Model{
+		ModelName: "unsafe-doc-model",
+		Endpoints: `{"private":{"path":"https://upstream.example/v1/chat/completions","method":"POST","example":{"api_key":"secret"}}}`,
+		Status:    1,
+	}).Error)
+
+	pricing := pricingByModel(GetPricing())["unsafe-doc-model"]
+	_, exposed := pricing.EndpointDocs["private"]
+	assert.False(t, exposed)
+	assert.NotContains(t, pricing.SupportedEndpointTypes, constant.EndpointType("private"))
+}
+
+func TestPricingFillsEndpointDocumentationForInferredLegacyModels(t *testing.T) {
+	resetPricingEndpointTestTables(t)
+
+	insertPricingEndpointChannel(t, 404, constant.ChannelTypeSora, dto.ChannelOtherSettings{})
+	insertPricingEndpointAbility(t, 404, "legacy-video-model")
+
+	pricing := pricingByModel(GetPricing())["legacy-video-model"]
+	doc, exists := pricing.EndpointDocs["openai-video"]
+	require.True(t, exists)
+	assert.Equal(t, "/v1/videos", doc.Path)
+	assert.Equal(t, "POST", doc.Method)
+}
+
 func TestPricingAdvancedCustomUsesConfiguredEndpointTypes(t *testing.T) {
 	resetPricingEndpointTestTables(t)
 
