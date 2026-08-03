@@ -60,6 +60,7 @@ export type SidebarNavLinkProps = {
   item: NavLink | NavCollapsible['items'][number]
   onClick?: () => void
   className?: string
+  children?: ReactNode
 }
 
 export function SidebarNavLink(props: SidebarNavLinkProps) {
@@ -71,7 +72,9 @@ export function SidebarNavLink(props: SidebarNavLinkProps) {
         rel='noopener noreferrer'
         className={props.className}
         onClick={props.onClick}
-      />
+      >
+        {props.children}
+      </a>
     )
   }
 
@@ -80,7 +83,9 @@ export function SidebarNavLink(props: SidebarNavLinkProps) {
       to={props.item.url}
       className={props.className}
       onClick={props.onClick}
-    />
+    >
+      {props.children}
+    </Link>
   )
 }
 
