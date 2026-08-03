@@ -15,6 +15,34 @@ type EndpointInfo struct {
 	Method string `json:"method"`
 }
 
+type EndpointParameter struct {
+	Name        string   `json:"name"`
+	Type        string   `json:"type,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Default     any      `json:"default,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
+	Minimum     *float64 `json:"minimum,omitempty"`
+	Maximum     *float64 `json:"maximum,omitempty"`
+}
+
+type EndpointConstraint struct {
+	Parameter   string `json:"parameter,omitempty"`
+	Description string `json:"description"`
+}
+
+// EndpointDoc is the public, model-specific documentation projected from a
+// model's existing Endpoints JSON. It deliberately contains no relay or
+// provider credentials/configuration.
+type EndpointDoc struct {
+	Path        string               `json:"path"`
+	Method      string               `json:"method"`
+	ContentType string               `json:"content_type,omitempty"`
+	Parameters  []EndpointParameter  `json:"parameters,omitempty"`
+	Constraints []EndpointConstraint `json:"constraints,omitempty"`
+	Example     map[string]any       `json:"example,omitempty"`
+}
+
 // defaultEndpointInfoMap 保存内置端点的默认 Path 与 Method
 var defaultEndpointInfoMap = map[constant.EndpointType]EndpointInfo{
 	constant.EndpointTypeOpenAI:                {Path: "/v1/chat/completions", Method: "POST"},
@@ -25,6 +53,7 @@ var defaultEndpointInfoMap = map[constant.EndpointType]EndpointInfo{
 	constant.EndpointTypeJinaRerank:            {Path: "/v1/rerank", Method: "POST"},
 	constant.EndpointTypeImageGeneration:       {Path: "/v1/images/generations", Method: "POST"},
 	constant.EndpointTypeEmbeddings:            {Path: "/v1/embeddings", Method: "POST"},
+	constant.EndpointTypeOpenAIVideo:           {Path: "/v1/videos", Method: "POST"},
 }
 
 // GetDefaultEndpointInfo 返回指定端点类型的默认信息以及是否存在

@@ -16,26 +16,27 @@ import (
 )
 
 type Pricing struct {
-	ModelName              string                  `json:"model_name"`
-	Description            string                  `json:"description,omitempty"`
-	Icon                   string                  `json:"icon,omitempty"`
-	Tags                   string                  `json:"tags,omitempty"`
-	VendorID               int                     `json:"vendor_id,omitempty"`
-	QuotaType              int                     `json:"quota_type"`
-	ModelRatio             float64                 `json:"model_ratio"`
-	ModelPrice             float64                 `json:"model_price"`
-	OwnerBy                string                  `json:"owner_by"`
-	CompletionRatio        float64                 `json:"completion_ratio"`
-	CacheRatio             *float64                `json:"cache_ratio,omitempty"`
-	CreateCacheRatio       *float64                `json:"create_cache_ratio,omitempty"`
-	ImageRatio             *float64                `json:"image_ratio,omitempty"`
-	AudioRatio             *float64                `json:"audio_ratio,omitempty"`
-	AudioCompletionRatio   *float64                `json:"audio_completion_ratio,omitempty"`
-	EnableGroup            []string                `json:"enable_groups"`
-	SupportedEndpointTypes []constant.EndpointType `json:"supported_endpoint_types"`
-	BillingMode            string                  `json:"billing_mode,omitempty"`
-	BillingExpr            string                  `json:"billing_expr,omitempty"`
-	PricingVersion         string                  `json:"pricing_version,omitempty"`
+	ModelName              string                        `json:"model_name"`
+	Description            string                        `json:"description,omitempty"`
+	Icon                   string                        `json:"icon,omitempty"`
+	Tags                   string                        `json:"tags,omitempty"`
+	VendorID               int                           `json:"vendor_id,omitempty"`
+	QuotaType              int                           `json:"quota_type"`
+	ModelRatio             float64                       `json:"model_ratio"`
+	ModelPrice             float64                       `json:"model_price"`
+	OwnerBy                string                        `json:"owner_by"`
+	CompletionRatio        float64                       `json:"completion_ratio"`
+	CacheRatio             *float64                      `json:"cache_ratio,omitempty"`
+	CreateCacheRatio       *float64                      `json:"create_cache_ratio,omitempty"`
+	ImageRatio             *float64                      `json:"image_ratio,omitempty"`
+	AudioRatio             *float64                      `json:"audio_ratio,omitempty"`
+	AudioCompletionRatio   *float64                      `json:"audio_completion_ratio,omitempty"`
+	EnableGroup            []string                      `json:"enable_groups"`
+	SupportedEndpointTypes []constant.EndpointType       `json:"supported_endpoint_types"`
+	EndpointDocs           map[string]common.EndpointDoc `json:"endpoint_docs,omitempty"`
+	BillingMode            string                        `json:"billing_mode,omitempty"`
+	BillingExpr            string                        `json:"billing_expr,omitempty"`
+	PricingVersion         string                        `json:"pricing_version,omitempty"`
 }
 
 type PricingVendor struct {
@@ -290,14 +291,10 @@ func updatePricing() {
 		if strings.TrimSpace(meta.Endpoints) == "" {
 			continue
 		}
-		var raw map[string]interface{}
-		if err := common.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
+		if docs := common.ParseEndpointDocs(meta.Endpoints); len(docs) > 0 {
 			endpoints := modelSupportEndpointsStr[modelName]
-			for k, v := range raw {
-				switch v.(type) {
-				case string, map[string]interface{}:
-					endpoints = appendPricingEndpoint(endpoints, k)
-				}
+			for endpointType := range docs {
+				endpoints = appendPricingEndpoint(endpoints, endpointType)
 			}
 			if len(endpoints) > 0 {
 				modelSupportEndpointsStr[modelName] = endpoints
@@ -332,24 +329,9 @@ func updatePricing() {
 		if strings.TrimSpace(meta.Endpoints) == "" {
 			continue
 		}
-		var raw map[string]interface{}
-		if err := common.Unmarshal([]byte(meta.Endpoints), &raw); err == nil {
-			for k, v := range raw {
-				switch val := v.(type) {
-				case string:
-					supportedEndpointMap[k] = common.EndpointInfo{Path: val, Method: "POST"}
-				case map[string]interface{}:
-					ep := common.EndpointInfo{Method: "POST"}
-					if p, ok := val["path"].(string); ok {
-						ep.Path = p
-					}
-					if m, ok := val["method"].(string); ok {
-						ep.Method = strings.ToUpper(m)
-					}
-					supportedEndpointMap[k] = ep
-				default:
-					// ignore unsupported types
-				}
+		if docs := common.ParseEndpointDocs(meta.Endpoints); len(docs) > 0 {
+			for endpointType, doc := range docs {
+				supportedEndpointMap[endpointType] = common.EndpointInfo{Path: doc.Path, Method: doc.Method}
 			}
 		}
 	}
@@ -372,6 +354,19 @@ func updatePricing() {
 			pricing.Icon = meta.Icon
 			pricing.Tags = meta.Tags
 			pricing.VendorID = meta.VendorID
+			pricing.EndpointDocs = common.ParseEndpointDocs(meta.Endpoints)
+		}
+		if pricing.EndpointDocs == nil {
+			pricing.EndpointDocs = make(map[string]common.EndpointDoc)
+		}
+		for _, endpointType := range pricing.SupportedEndpointTypes {
+			key := string(endpointType)
+			if _, exists := pricing.EndpointDocs[key]; exists {
+				continue
+			}
+			if info, ok := common.GetDefaultEndpointInfo(endpointType); ok {
+				pricing.EndpointDocs[key] = common.EndpointDoc{Path: info.Path, Method: info.Method}
+			}
 		}
 		modelPrice, findPrice := ratio_setting.GetModelPrice(model, false)
 		if findPrice {
