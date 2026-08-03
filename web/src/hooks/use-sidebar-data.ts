@@ -23,6 +23,7 @@ import {
   FileText,
   FlaskConical,
   Key,
+  Layout,
   LayoutDashboard,
   ListTodo,
   MessageSquare,
@@ -36,8 +37,14 @@ import {
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
-import { type SidebarData } from '@/components/layout/types'
+import type { SidebarData } from '@/components/layout/types'
 import { ROLE } from '@/lib/roles'
+
+export const INFINITE_CANVAS_SIDEBAR_LINK = {
+  titleKey: 'Infinite Canvas',
+  url: 'https://canvas.claudegpt.cc/',
+  external: true,
+} as const
 
 /**
  * Root navigation groups for the application sidebar.
@@ -58,6 +65,12 @@ export function useSidebarData(): SidebarData {
             title: t('Playground'),
             url: '/playground',
             icon: FlaskConical,
+          },
+          {
+            title: t(INFINITE_CANVAS_SIDEBAR_LINK.titleKey),
+            url: INFINITE_CANVAS_SIDEBAR_LINK.url,
+            icon: Layout,
+            external: INFINITE_CANVAS_SIDEBAR_LINK.external,
           },
           {
             title: t('Chat'),

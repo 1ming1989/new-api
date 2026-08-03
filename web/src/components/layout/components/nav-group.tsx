@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { Link, useLocation } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
-import { type ReactNode, useState, useEffect } from 'react'
+import { useState, useEffect, type ReactNode } from 'react'
 
 import { Badge } from '@/components/ui/badge'
 import {
@@ -48,13 +48,41 @@ import {
 } from '@/components/ui/sidebar'
 
 import { checkIsActive } from '../lib/url-utils'
-import {
-  type NavCollapsible,
-  type NavChatPresets,
-  type NavLink,
-  type NavGroup as NavGroupProps,
+import type {
+  NavCollapsible,
+  NavChatPresets,
+  NavLink,
+  NavGroup as NavGroupProps,
 } from '../types'
 import { ChatPresetsItem } from './chat-presets-item'
+
+export type SidebarNavLinkProps = {
+  item: NavLink | NavCollapsible['items'][number]
+  onClick?: () => void
+  className?: string
+}
+
+export function SidebarNavLink(props: SidebarNavLinkProps) {
+  if (props.item.external) {
+    return (
+      <a
+        href={props.item.url as string}
+        target='_blank'
+        rel='noopener noreferrer'
+        className={props.className}
+        onClick={props.onClick}
+      />
+    )
+  }
+
+  return (
+    <Link
+      to={props.item.url}
+      className={props.className}
+      onClick={props.onClick}
+    />
+  )
+}
 
 /**
  * Sidebar navigation group component
@@ -122,12 +150,15 @@ function NavBadge({ children }: { children: ReactNode }) {
  */
 function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
   const { setOpenMobile } = useSidebar()
+
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
-        isActive={checkIsActive(href, item)}
+        isActive={!item.external && checkIsActive(href, item)}
         tooltip={item.title}
-        render={<Link to={item.url} onClick={() => setOpenMobile(false)} />}
+        render={
+          <SidebarNavLink item={item} onClick={() => setOpenMobile(false)} />
+        }
       >
         {item.icon && <item.icon className='shrink-0' />}
         <span className='min-w-0 flex-1 truncate'>{item.title}</span>
@@ -182,9 +213,12 @@ function SidebarMenuCollapsible({
           {item.items.map((subItem) => (
             <SidebarMenuSubItem key={subItem.title}>
               <SidebarMenuSubButton
-                isActive={checkIsActive(href, subItem)}
+                isActive={!subItem.external && checkIsActive(href, subItem)}
                 render={
-                  <Link to={subItem.url} onClick={() => setOpenMobile(false)} />
+                  <SidebarNavLink
+                    item={subItem}
+                    onClick={() => setOpenMobile(false)}
+                  />
                 }
               >
                 {subItem.icon && <subItem.icon className='shrink-0' />}
@@ -236,9 +270,9 @@ function SidebarMenuCollapsedDropdown({
               <DropdownMenuItem
                 key={`${sub.title}-${sub.url}`}
                 render={
-                  <Link
-                    to={sub.url}
-                    className={`${checkIsActive(href, sub) ? 'bg-secondary' : ''}`}
+                  <SidebarNavLink
+                    item={sub}
+                    className={`${!sub.external && checkIsActive(href, sub) ? 'bg-secondary' : ''}`}
                   />
                 }
               >
